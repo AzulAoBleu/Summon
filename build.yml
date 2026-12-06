@@ -1,0 +1,48 @@
+name: Build MSI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write # needed only to attach the MSI to a release when you push a v* tag
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Unit tests
+        run: cargo test --release
+
+      - name: Build release exe
+        run: cargo build --release
+
+      - name: Install WiX
+        run: dotnet tool install --global wix --version 5.0.2
+
+      - name: Build MSI
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          $root = (Get-Location).Path
+          wix build wix/main.wxs -arch x64 -d Version=$v -d Root=$root -d BinDir=target/release -o "Summon-$v.msi"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Summon-msi
+          path: "*.msi"
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: "*.msi"
